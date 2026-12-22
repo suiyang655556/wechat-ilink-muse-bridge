@@ -448,6 +448,41 @@ class HybridDaemonTest(unittest.TestCase):
         ilink._daemon_request_stop(signal.SIGTERM, None)
         self.assertTrue(ilink._daemon_stop_requested)
 
+class BackoffJitterTest(unittest.TestCase):
+    """Full-jitter backoff sleep (`_daemon_backoff_sleep`).
+
+    The daemon retries poll errors with exponential backoff; the
+    sleep must be a uniform draw in [0, backoff] (AWS "full jitter")
+    instead of the bare backoff value, and must pass the stop flag
+    from `_daemon_sleep` through unchanged."""
+
+    def test_jittered_value_reaches_sleep(self):
+        with mock.patch.object(ilink.random, "uniform",
+                               return_value=1.23) as uniform, \
+                mock.patch.object(ilink, "_daemon_sleep",
+                                  return_value=True) as sleep:
+            self.assertTrue(ilink._daemon_backoff_sleep(5))
+        uniform.assert_called_once_with(0, 5)
+        sleep.assert_called_once_with(1.23)
+
+    def test_sleep_stays_within_backoff_and_varies(self):
+        seen = []
+        with mock.patch.object(ilink, "_daemon_sleep",
+                               side_effect=lambda s: seen.append(s)):
+            for _ in range(10):
+                ilink._daemon_backoff_sleep(0.5)
+        self.assertEqual(len(seen), 10)
+        for s in seen:
+            self.assertGreaterEqual(s, 0)
+            self.assertLessEqual(s, 0.5)
+        self.assertGreater(len(set(seen)), 1)
+
+    def test_stop_flag_passes_through(self):
+        with mock.patch.object(ilink.random, "uniform",
+                               return_value=0.1), \
+                mock.patch.object(ilink, "_daemon_sleep",
+                                  return_value=False):
+            self.assertFalse(ilink._daemon_backoff_sleep(5))
 
 class HybridDaemonSubprocessTest(unittest.TestCase):
     """SIGTERM graceful stop, via the real CLI (no session -> the
