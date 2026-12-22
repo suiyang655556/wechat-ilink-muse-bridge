@@ -5414,6 +5414,16 @@ def _daemon_sleep(seconds):
     return not _daemon_stop_requested
 
 
+def _daemon_backoff_sleep(backoff):
+    """Full-jitter backoff sleep: uniform(0, backoff).
+
+    Fixed exponential backoff retries on a rigid schedule
+    (1s, 2s, 4s, ...) and can synchronise with a server-side
+    timeout window; jitter spreads the retries out (AWS "full
+    jitter", Brooker 2015). Returns _daemon_sleep's stop flag."""
+    return _daemon_sleep(random.uniform(0, backoff))
+
+
 def cmd_daemon(state_dir=None, once=False, lock_timeout=120):
     """Hybrid poll daemon: resident long-poll loop.
 
@@ -5532,7 +5542,7 @@ def cmd_daemon(state_dir=None, once=False, lock_timeout=120):
                 _daemon_log(state_dir, f"POLL_ERROR:{err}"[:200])
                 if once:
                     break
-                _daemon_sleep(backoff)
+                _daemon_backoff_sleep(backoff)
                 backoff = min(backoff * 2, DAEMON_POLL_ERROR_BACKOFF_MAX_SECS)
                 continue
             if status == "ok":
@@ -5588,7 +5598,7 @@ def cmd_daemon(state_dir=None, once=False, lock_timeout=120):
                 _daemon_log(state_dir, f"SEEN_CORRUPT:{err}"[:200])
                 if once:
                     break
-                _daemon_sleep(backoff)
+                _daemon_backoff_sleep(backoff)
                 backoff = min(backoff * 2, DAEMON_POLL_ERROR_BACKOFF_MAX_SECS)
             elif status == "owner_config_error":
                 # Damaged allowlist: same backoff as a poll error, but
@@ -5600,7 +5610,7 @@ def cmd_daemon(state_dir=None, once=False, lock_timeout=120):
                 _daemon_log(state_dir, f"OWNER_CONFIG_ERROR:{err}"[:200])
                 if once:
                     break
-                _daemon_sleep(backoff)
+                _daemon_backoff_sleep(backoff)
                 backoff = min(backoff * 2, DAEMON_POLL_ERROR_BACKOFF_MAX_SECS)
             else:  # poll_error
                 err = (payload or {}).get("error", "")
@@ -5608,7 +5618,7 @@ def cmd_daemon(state_dir=None, once=False, lock_timeout=120):
                 _daemon_log(state_dir, f"POLL_ERROR:{err}"[:200])
                 if once:
                     break
-                _daemon_sleep(backoff)
+                _daemon_backoff_sleep(backoff)
                 backoff = min(backoff * 2, DAEMON_POLL_ERROR_BACKOFF_MAX_SECS)
             if once:
                 break
